@@ -1,0 +1,28 @@
+{
+  "name": "@svm/listing-service",
+  "version": "1.0.0",
+  "description": "Listing_Service — listing CRUD, DVLA lookup, search, likes/saves",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc --build",
+    "clean": "rimraf dist tsconfig.tsbuildinfo",
+    "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
+    "start": "node dist/index.js",
+    "test": "jest --runInBand --passWithNoTests",
+    "test:coverage": "jest --coverage --runInBand --passWithNoTests",
+    "lint": "eslint src --ext .ts"
+  },
+  "dependencies": {
+    "@svm/shared": "*"
+  },
+  "devDependencies": {
+    "@types/jest": "29.5.12",
+    "@types/node": "20.14.9",
+    "fast-check": "3.19.0",
+    "jest": "29.7.0",
+    "rimraf": "5.0.7",
+    "ts-jest": "29.1.4",
+    "typescript": "5.4.5"
+  }
+}

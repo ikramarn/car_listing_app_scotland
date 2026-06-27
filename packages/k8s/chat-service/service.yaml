@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: chat-service
+  namespace: svm
+  labels:
+    app: chat-service
+    app.kubernetes.io/part-of: scotland-vehicle-marketplace
+spec:
+  type: ClusterIP
+  selector:
+    app: chat-service
+  ports:
+    - name: http
+      port: 3004
+      targetPort: 3004
+      protocol: TCP
