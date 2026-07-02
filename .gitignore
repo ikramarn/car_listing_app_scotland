@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+
+# TypeScript build output
+dist/
+build/
+*.tsbuildinfo
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Test coverage
+coverage/
+
+# Compiled JS from TS source (keep .d.ts for published packages)
+packages/*/dist/
+
+# Kubernetes secrets (contain placeholder values — never commit real certs)
+packages/k8s/secrets/

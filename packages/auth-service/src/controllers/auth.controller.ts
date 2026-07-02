@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { registerUser, verifyEmail, resendVerification, loginUser } from '../services/auth.service';
+import { registerUser, verifyEmail, resendVerification, loginUser, refreshToken, logoutUser } from '../services/auth.service';
 import type { RegisterUserDto } from '@svm/shared';
 
 type RequestWithCorrelationId = Request & { correlationId: string };
@@ -108,6 +108,61 @@ export async function loginController(
     const result = await loginUser(email, password);
 
     res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * POST /auth/refresh
+ *
+ * Exchanges a valid refresh token for a new access token + refresh token pair.
+ * Body: { refreshToken: string }
+ * Returns 200 { accessToken, refreshToken, expiresAt } on success.
+ *
+ * Requirements: 2.4, 2.5
+ */
+export async function refreshController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const rawToken = req.body.refreshToken as string | undefined;
+
+    if (!rawToken) {
+      res.status(401).json({ error: 'INVALID_REFRESH_TOKEN', message: 'Refresh token is required' });
+      return;
+    }
+
+    const result = await refreshToken(rawToken);
+
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * POST /auth/logout
+ *
+ * Revokes the refresh token for this session.
+ * Body: { refreshToken: string }
+ * Returns 200 { message: "Logged out successfully" } on success.
+ *
+ * Requirements: 2.5
+ */
+export async function logoutController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const rawToken = req.body.refreshToken as string | undefined;
+
+    await logoutUser(rawToken ?? '');
+
+    res.status(200).json({ message: 'Logged out successfully' });
   } catch (err) {
     next(err);
   }

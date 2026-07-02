@@ -458,3 +458,142 @@ export async function loginUser(
     expiresAt: expiresAtDate.toISOString(),
   };
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Token refresh
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Exchanges a valid refresh token for a new token pair (rotation).
+ *
+ * Steps:
+ *  1. SHA-256 hash the raw refresh token
+ *  2. Look up in refresh_tokens by hash — not found → 401 INVALID_REFRESH_TOKEN
+ *  3. revoked_at IS NOT NULL or expires_at < NOW() → 401 INVALID_REFRESH_TOKEN
+ *  4. Look up user by user_id from the token row
+ *  5. Issue new RS256 access token (15 min) and new 256-bit refresh token (30 days)
+ *  6. Revoke old refresh token (set revoked_at = NOW())
+ *  7. Insert new refresh token row
+ *  8. Return { accessToken, refreshToken, expiresAt }
+ *
+ * Requirements: 2.4, 2.5
+ */
+export async function refreshToken(rawToken: string): Promise<LoginResult> {
+  if (!rawToken) {
+    throw new ApiError(401, 'INVALID_REFRESH_TOKEN', 'Refresh token is invalid or expired');
+  }
+
+  // ── 1. Hash the provided token ─────────────────────────────────────────────
+  const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+  // ── 2. Look up token in DB ────────────────────────────────────────────────
+  const tokenResult = await pool.query<{
+    id: string;
+    user_id: string;
+    expires_at: Date;
+    revoked_at: Date | null;
+  }>(
+    `SELECT id, user_id, expires_at, revoked_at
+     FROM refresh_tokens
+     WHERE token_hash = $1
+     LIMIT 1`,
+    [tokenHash],
+  );
+
+  if (!tokenResult.rowCount || tokenResult.rowCount === 0) {
+    throw new ApiError(401, 'INVALID_REFRESH_TOKEN', 'Refresh token is invalid or expired');
+  }
+
+  const tokenRow = tokenResult.rows[0]!;
+
+  // ── 3. Check revocation and expiry ───────────────────────────────────────
+  if (tokenRow.revoked_at !== null || new Date(tokenRow.expires_at) < new Date()) {
+    throw new ApiError(401, 'INVALID_REFRESH_TOKEN', 'Refresh token is invalid or expired');
+  }
+
+  // ── 4. Look up user ───────────────────────────────────────────────────────
+  const userResult = await pool.query<{
+    id: string;
+    account_type: string;
+    email_verified: boolean;
+  }>(
+    `SELECT id, account_type, email_verified FROM users WHERE id = $1 LIMIT 1`,
+    [tokenRow.user_id],
+  );
+
+  if (!userResult.rowCount || userResult.rowCount === 0) {
+    throw new ApiError(401, 'INVALID_REFRESH_TOKEN', 'Refresh token is invalid or expired');
+  }
+
+  const user = userResult.rows[0]!;
+
+  // ── 5. Issue new tokens ───────────────────────────────────────────────────
+  const privateKey = loadPrivateKey();
+  const now = Math.floor(Date.now() / 1000);
+  const expiresAtDate = new Date((now + ACCESS_TOKEN_EXPIRY_SECONDS) * 1000);
+
+  const accessToken = jwt.sign(
+    {
+      userId: user.id,
+      accountType: user.account_type,
+      emailVerified: user.email_verified,
+    },
+    privateKey,
+    {
+      algorithm: 'RS256',
+      expiresIn: ACCESS_TOKEN_EXPIRY_SECONDS,
+      subject: user.id,
+    },
+  );
+
+  const newRawRefreshToken = crypto.randomBytes(32).toString('hex');
+  const newRefreshTokenHash = crypto.createHash('sha256').update(newRawRefreshToken).digest('hex');
+
+  const refreshExpiresAt = new Date();
+  refreshExpiresAt.setDate(refreshExpiresAt.getDate() + REFRESH_TOKEN_EXPIRY_DAYS);
+
+  // ── 6. Revoke old refresh token ───────────────────────────────────────────
+  await pool.query(
+    `UPDATE refresh_tokens SET revoked_at = NOW() WHERE id = $1`,
+    [tokenRow.id],
+  );
+
+  // ── 7. Insert new refresh token row ──────────────────────────────────────
+  await pool.query(
+    `INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
+     VALUES ($1, $2, $3)`,
+    [user.id, newRefreshTokenHash, refreshExpiresAt.toISOString()],
+  );
+
+  // ── 8. Return new tokens ──────────────────────────────────────────────────
+  return {
+    accessToken,
+    refreshToken: newRawRefreshToken,
+    expiresAt: expiresAtDate.toISOString(),
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Logout
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Revokes a refresh token, effectively logging the user out.
+ *
+ * Steps:
+ *  1. SHA-256 hash the raw refresh token
+ *  2. Set revoked_at = NOW() on the matching refresh_tokens row
+ *  3. Return (no error even if token not found — prevents enumeration)
+ *
+ * Requirements: 2.5
+ */
+export async function logoutUser(rawRefreshToken: string): Promise<void> {
+  if (!rawRefreshToken) return;
+
+  const tokenHash = crypto.createHash('sha256').update(rawRefreshToken).digest('hex');
+
+  await pool.query(
+    `UPDATE refresh_tokens SET revoked_at = NOW() WHERE token_hash = $1 AND revoked_at IS NULL`,
+    [tokenHash],
+  );
+}
