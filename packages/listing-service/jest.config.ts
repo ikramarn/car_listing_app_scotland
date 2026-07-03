@@ -9,13 +9,7 @@ const config: Config = {
     '^.+\\.tsx?$': [
       'ts-jest',
       {
-        tsconfig: {
-          extends: '../../tsconfig.base.json',
-          compilerOptions: {
-            rootDir: 'src',
-            outDir: 'dist',
-          },
-        },
+        tsconfig: 'tsconfig.test.json',
       },
     ],
   },
