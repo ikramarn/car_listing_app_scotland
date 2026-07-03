@@ -10,6 +10,7 @@ import {
 } from '../validators/listing.validators';
 import { validateScottishPostcode } from '../validators/postcode.validator';
 import { validateUKRegistration } from '../validators/registration.validator';
+import { handlePriceUpdate } from './price-drop.service';
 import type { CreateListingDto } from '@svm/shared';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -329,6 +330,14 @@ export async function updateListing(
     `UPDATE listings SET ${setClauses.join(', ')} WHERE id = $${paramIdx} RETURNING *`,
     values,
   );
+
+  // ── Price-drop detection (Requirement 15.2) ────────────────────────────────
+  if (dto.asking_price !== undefined) {
+    // Fire-and-forget: don't let notification failure block the response
+    void handlePriceUpdate(listingId, dto.asking_price).catch(() => {
+      // Silent discard — push notification failures are non-fatal
+    });
+  }
 
   return updated.rows[0]!;
 }

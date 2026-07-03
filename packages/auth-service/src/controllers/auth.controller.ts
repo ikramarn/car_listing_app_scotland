@@ -1,5 +1,15 @@
 import { Request, Response, NextFunction } from 'express';
-import { registerUser, verifyEmail, resendVerification, loginUser, refreshToken, logoutUser } from '../services/auth.service';
+import {
+  registerUser,
+  verifyEmail,
+  resendVerification,
+  loginUser,
+  refreshToken,
+  logoutUser,
+  updateAccountType,
+  getMe,
+  deleteAccount,
+} from '../services/auth.service';
 import type { RegisterUserDto } from '@svm/shared';
 
 type RequestWithCorrelationId = Request & { correlationId: string };
@@ -163,6 +173,112 @@ export async function logoutController(
     await logoutUser(rawToken ?? '');
 
     res.status(200).json({ message: 'Logged out successfully' });
+  } catch (err) {
+    next(err);
+  }
+}
+
+
+/**
+ * PATCH /auth/admin/account-type
+ *
+ * Admin endpoint to update a user's account type.
+ * Body: { userId: string, accountType: 'general' | 'trader' }
+ * Returns 200 { userId, accountType } on success.
+ *
+ * Requirements: 11.1, 11.5, 11.6
+ */
+export async function updateAccountTypeController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const { userId, accountType } = req.body as { userId?: string; accountType?: string };
+
+    if (!userId || typeof userId !== 'string') {
+      res.status(422).json({
+        error: 'VALIDATION_ERROR',
+        message: 'userId is required',
+        field: 'userId',
+      });
+      return;
+    }
+
+    if (!accountType || typeof accountType !== 'string') {
+      res.status(422).json({
+        error: 'VALIDATION_ERROR',
+        message: 'accountType is required',
+        field: 'accountType',
+      });
+      return;
+    }
+
+    const result = await updateAccountType(userId, accountType);
+
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * GET /auth/me
+ *
+ * Returns the authenticated user's profile information.
+ * Reads userId from X-User-ID header.
+ * Returns 200 { userId, email, displayName, accountType, activeListingCount?, maxListings? }
+ *
+ * Requirements: 11.2
+ */
+export async function getMeController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const rawUserId = req.headers['x-user-id'];
+
+    if (typeof rawUserId !== 'string' || rawUserId.trim().length === 0) {
+      res.status(401).json({ error: 'UNAUTHORIZED', message: 'Missing X-User-ID header' });
+      return;
+    }
+
+    const result = await getMe(rawUserId.trim());
+
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * DELETE /auth/account
+ *
+ * Deletes / anonymises the authenticated user's account data.
+ * Requires X-User-ID header.
+ * Returns 200 { message } on success.
+ *
+ * Requirements: 16.2
+ */
+export async function deleteAccountController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const rawUserId = req.headers['x-user-id'];
+
+    if (typeof rawUserId !== 'string' || rawUserId.trim().length === 0) {
+      res.status(401).json({ error: 'UNAUTHORIZED', message: 'Missing X-User-ID header' });
+      return;
+    }
+
+    await deleteAccount(rawUserId.trim());
+
+    res.status(200).json({
+      message: 'Account deletion request processed. PII will be anonymised within 30 days.',
+    });
   } catch (err) {
     next(err);
   }

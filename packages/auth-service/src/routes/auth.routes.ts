@@ -6,6 +6,9 @@ import {
   loginController,
   refreshController,
   logoutController,
+  updateAccountTypeController,
+  getMeController,
+  deleteAccountController,
 } from '../controllers/auth.controller';
 
 const router = Router();
@@ -52,5 +55,29 @@ router.post('/refresh', refreshController);
  * Requirements: 2.5
  */
 router.post('/logout', logoutController);
+
+/**
+ * GET /auth/me
+ * Returns the authenticated user's profile information.
+ * Requires X-User-ID header.
+ * Requirements: 11.2
+ */
+router.get('/me', getMeController);
+
+/**
+ * PATCH /auth/admin/account-type
+ * Admin endpoint to update a user's account type.
+ * Body: { userId: string, accountType: 'general' | 'trader' }
+ * Requirements: 11.1, 11.5, 11.6
+ */
+router.patch('/admin/account-type', updateAccountTypeController);
+
+/**
+ * DELETE /auth/account
+ * Anonymises user's PII across all databases.
+ * Requires X-User-ID header.
+ * Requirements: 16.2
+ */
+router.delete('/account', deleteAccountController);
 
 export { router as authRouter };
