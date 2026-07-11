@@ -1,26 +1,37 @@
-/**
- * Root component for the Scotland Vehicle Marketplace mobile app.
- * Renders the OfflineIndicator and navigation stack.
- * Validates: Requirements 14.1, 14.2, 14.6
- */
-
 import React from 'react';
-import { SafeAreaView, StatusBar, StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import { NavigationContainer } from '@react-navigation/native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { OfflineIndicator } from './components/OfflineIndicator';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { AuthScreen } from './screens/AuthScreen';
 import { AppNavigator } from './navigation/AppNavigator';
+import { OfflineIndicator } from './components/OfflineIndicator';
+
+function AppContent(): React.ReactElement {
+  const { isAuthenticated } = useAuth();
+
+  return (
+    <SafeAreaView style={styles.root} edges={['top']}>
+      <StatusBar style="light" />
+      <OfflineIndicator />
+      {isAuthenticated ? (
+        <NavigationContainer>
+          <AppNavigator />
+        </NavigationContainer>
+      ) : (
+        <AuthScreen />
+      )}
+    </SafeAreaView>
+  );
+}
 
 export function App(): React.ReactElement {
   return (
     <SafeAreaProvider>
-      <NavigationContainer>
-        <SafeAreaView style={styles.root}>
-          <StatusBar barStyle="dark-content" />
-          <OfflineIndicator />
-          <AppNavigator />
-        </SafeAreaView>
-      </NavigationContainer>
+      <AuthProvider>
+        <AppContent />
+      </AuthProvider>
     </SafeAreaProvider>
   );
 }
@@ -28,5 +39,6 @@ export function App(): React.ReactElement {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+    backgroundColor: '#0f766e',
   },
 });
