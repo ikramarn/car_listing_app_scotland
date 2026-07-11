@@ -1,57 +1,60 @@
-/**
- * Axios-based API client for communicating with the SVM API Gateway.
- * Attaches Authorization header from stored token.
- * Validates: Requirements 14.1, 14.2
- */
-
 import axios, { AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import { API_CONFIG } from './config';
+import { decodeJwt } from './jwt';
 
-let authToken: string | null = null;
+interface AuthState {
+  token: string | null;
+  userId: string | null;
+  accountType: string | null;
+}
 
-/**
- * Set the current auth token for API requests.
- */
+let authState: AuthState = { token: null, userId: null, accountType: null };
+
 export function setAuthToken(token: string | null): void {
-  authToken = token;
+  if (!token) {
+    authState = { token: null, userId: null, accountType: null };
+    return;
+  }
+  const payload = decodeJwt(token);
+  authState = {
+    token,
+    userId: payload?.userId || payload?.sub || null,
+    accountType: payload?.accountType || null,
+  };
 }
 
-/**
- * Get the current auth token.
- */
-export function getAuthToken(): string | null {
-  return authToken;
+export function getAuthState(): AuthState {
+  return authState;
 }
 
-/**
- * Pre-configured axios instance pointing at the SVM API Gateway.
- */
 export const apiClient: AxiosInstance = axios.create({
   baseURL: API_CONFIG.baseURL,
   timeout: API_CONFIG.timeout,
-  headers: {
-    'Content-Type': 'application/json',
-  },
+  headers: { 'Content-Type': 'application/json' },
 });
 
-// Request interceptor: attach Authorization header if token is available
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
-    if (authToken) {
-      config.headers.Authorization = `Bearer ${authToken}`;
+    if (authState.token) {
+      config.headers.Authorization = `Bearer ${authState.token}`;
+      // Local dev: gateway doesn't decode JWT, so inject identity headers here.
+      if (authState.userId) {
+        config.headers['X-User-ID'] = authState.userId;
+      }
+      if (authState.accountType) {
+        config.headers['X-Account-Type'] = authState.accountType;
+      }
     }
     return config;
   },
   (error) => Promise.reject(error),
 );
 
-// Response interceptor: handle common error patterns
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      // Token expired or invalid — clear stored token
-      authToken = null;
+      authState = { token: null, userId: null, accountType: null };
     }
     return Promise.reject(error);
   },
