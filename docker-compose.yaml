@@ -1,0 +1,131 @@
+version: "3.9"
+
+services:
+  # ── Infrastructure ────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: svm
+      POSTGRES_PASSWORD: svm_local_pass
+      POSTGRES_DB: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./k8s-local/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U svm"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    command: redis-server --save "" --appendonly no
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ── Application Services ──────────────────────────────────────────────────
+  auth-service:
+    build:
+      context: .
+      dockerfile: packages/auth-service/Dockerfile
+    image: svm/auth-service:local
+    ports:
+      - "3001:3001"
+    environment:
+      PORT: "3001"
+      DATABASE_URL: "postgres://svm:svm_local_pass@postgres:5432/auth_db"
+      REDIS_URL: "redis://redis:6379"
+      JWT_PRIVATE_KEY_PATH: "/run/secrets/jwt-private.pem"
+      SMTP_HOST: ""
+      SKIP_EMAIL_VERIFICATION: "true"
+      NODE_ENV: production
+    volumes:
+      - ./k8s-local/jwt-private.pem:/run/secrets/jwt-private.pem:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  listing-service:
+    build:
+      context: .
+      dockerfile: packages/listing-service/Dockerfile
+    image: svm/listing-service:local
+    ports:
+      - "3002:3002"
+    environment:
+      PORT: "3002"
+      DATABASE_URL: "postgres://svm:svm_local_pass@postgres:5432/listing_db"
+      REDIS_URL: "redis://redis:6379"
+      JWT_SECRET: "local-dev-secret-change-in-production-min-32-chars"
+      CHAT_DATABASE_URL: "postgres://svm:svm_local_pass@postgres:5432/chat_db"
+      DVLA_API_KEY: ""
+      NODE_ENV: production
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  media-service:
+    build:
+      context: .
+      dockerfile: packages/media-service/Dockerfile
+    image: svm/media-service:local
+    ports:
+      - "3003:3003"
+    environment:
+      PORT: "3003"
+      DATABASE_URL: "postgres://svm:svm_local_pass@postgres:5432/listing_db"
+      REDIS_URL: "redis://redis:6379"
+      JWT_SECRET: "local-dev-secret-change-in-production-min-32-chars"
+      S3_ENDPOINT: "http://minio:9000"
+      S3_BUCKET: "svm-media"
+      S3_ACCESS_KEY: "minioadmin"
+      S3_SECRET_KEY: "minioadmin"
+      CDN_BASE_URL: "http://localhost:30080/media"
+      NODE_ENV: production
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  chat-service:
+    build:
+      context: .
+      dockerfile: packages/chat-service/Dockerfile
+    image: svm/chat-service:local
+    ports:
+      - "3004:3004"
+    environment:
+      PORT: "3004"
+      DATABASE_URL: "postgres://svm:svm_local_pass@postgres:5432/chat_db"
+      REDIS_URL: "redis://redis:6379"
+      JWT_SECRET: "local-dev-secret-change-in-production-min-32-chars"
+      NODE_ENV: production
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # ── API Gateway ───────────────────────────────────────────────────────────
+  api-gateway:
+    image: nginx:1.27-alpine
+    ports:
+      - "30080:80"
+    volumes:
+      - ./k8s-local/nginx-local.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - auth-service
+      - listing-service
+      - media-service
+      - chat-service

@@ -1,0 +1,156 @@
+# ── NGINX config for local dev (HTTP only, no TLS) ─────────────────────────
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nginx-config
+  namespace: svm
+data:
+  nginx.conf: |
+    worker_processes auto;
+    events { worker_connections 1024; }
+
+    http {
+      log_format main '$remote_addr - [$time_local] "$request" $status $body_bytes_sent '
+                      '"$http_referer" "$http_user_agent" cid=$http_x_correlation_id';
+      access_log /dev/stdout main;
+
+      map $http_x_correlation_id $correlation_id {
+        default $http_x_correlation_id;
+        ""      $request_id;
+      }
+
+      map $http_upgrade $connection_upgrade {
+        default upgrade;
+        ""      close;
+      }
+
+      upstream auth_service    { server auth-service:3001; }
+      upstream listing_service { server listing-service:3002; }
+      upstream media_service   { server media-service:3003; }
+      upstream chat_service    { server chat-service:3004; }
+
+      server {
+        listen 80;
+        server_name _;
+
+        proxy_connect_timeout 30s;
+        proxy_read_timeout    30s;
+        proxy_send_timeout    30s;
+        proxy_http_version    1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Correlation-ID $correlation_id;
+
+        # Health check for the gateway itself
+        location = /health {
+          return 200 '{"status":"ok"}';
+          add_header Content-Type application/json;
+        }
+
+        # ── Public auth endpoints ──────────────────────────────────
+        location = /auth/register {
+          proxy_pass http://auth_service;
+        }
+        location = /auth/login {
+          proxy_pass http://auth_service;
+        }
+        location = /auth/verify-email {
+          proxy_pass http://auth_service;
+        }
+
+        # ── Protected auth endpoints ──────────────────────────────
+        location /auth/ {
+          proxy_pass http://auth_service;
+        }
+
+        # ── Public listings search ────────────────────────────────
+        location = /listings {
+          proxy_pass http://listing_service;
+        }
+
+        # ── Protected listings endpoints ──────────────────────────
+        location /listings/ {
+          proxy_pass http://listing_service;
+        }
+
+        # ── Media endpoints ───────────────────────────────────────
+        location /media/ {
+          client_max_body_size 50m;
+          proxy_pass http://media_service;
+        }
+
+        # ── Chat endpoints + WebSocket ────────────────────────────
+        location /chat/ {
+          proxy_set_header Upgrade $http_upgrade;
+          proxy_set_header Connection $connection_upgrade;
+          proxy_read_timeout 3600s;
+          proxy_pass http://chat_service;
+        }
+
+        # ── Catch-all 404 ─────────────────────────────────────────
+        location / {
+          add_header Content-Type application/json always;
+          return 404 '{"error":"NOT_FOUND","message":"Route not found"}';
+        }
+      }
+    }
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+  namespace: svm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api-gateway
+  template:
+    metadata:
+      labels:
+        app: api-gateway
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          ports:
+            - containerPort: 80
+          volumeMounts:
+            - name: nginx-config
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 80
+            initialDelaySeconds: 3
+            periodSeconds: 5
+      volumes:
+        - name: nginx-config
+          configMap:
+            name: nginx-config
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway
+  namespace: svm
+spec:
+  type: NodePort
+  selector:
+    app: api-gateway
+  ports:
+    - port: 80
+      targetPort: 80
+      nodePort: 30080

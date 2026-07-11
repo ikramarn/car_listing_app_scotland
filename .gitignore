@@ -35,3 +35,10 @@ packages/*/dist/
 
 # Kubernetes secrets (contain placeholder values — never commit real certs)
 packages/k8s/secrets/
+
+# Expo local state
+packages/mobile-app/.expo/
+
+# Local dev secrets
+k8s-local/jwt-private.pem
+
