@@ -94,11 +94,15 @@ export async function registerUser(
 
   // ── 7. Send verification email ───────────────────────────────────────────
   // Fire-and-forget style: we don't let email failures block registration
-  await sendVerificationEmail({
-    toEmail: dto.email,
-    displayName: dto.displayName,
-    rawToken,
-  });
+  try {
+    await sendVerificationEmail({
+      toEmail: dto.email,
+      displayName: dto.displayName,
+      rawToken,
+    });
+  } catch (emailErr) {
+    console.warn('[auth-service] Failed to send verification email (non-fatal):', (emailErr as Error).message);
+  }
 
   // ── 8. Record auth event ─────────────────────────────────────────────────
   await pool.query(
@@ -357,7 +361,8 @@ export async function loginUser(
   const user = userResult.rows[0]!;
 
   // ── 4. Email not verified ─────────────────────────────────────────────────
-  if (!user.email_verified) {
+  // In local dev, SKIP_EMAIL_VERIFICATION=true bypasses this check.
+  if (!user.email_verified && process.env['SKIP_EMAIL_VERIFICATION'] !== 'true') {
     throw new ApiError(
       403,
       'EMAIL_NOT_VERIFIED',
